@@ -1,0 +1,97 @@
+name: Gallery Admin CI/CD
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'apps/gallery-admin/**'
+      - 'scripts/deploy-gallery-admin.sh'
+      - '.github/workflows/gallery-admin.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'apps/gallery-admin/**'
+      - 'scripts/deploy-gallery-admin.sh'
+      - '.github/workflows/gallery-admin.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/gallery-admin/package-lock.json
+      - run: bash -n scripts/deploy-gallery-admin.sh
+      - run: npm ci
+        working-directory: apps/gallery-admin
+      - run: npm run build
+        working-directory: apps/gallery-admin
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: gallery-admin-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GALLERY_ADMIN_BUCKET: ${{ vars.GALLERY_ADMIN_BUCKET }}
+      GALLERY_ADMIN_URL: ${{ vars.GALLERY_ADMIN_URL }}
+      GALLERY_ADMIN_AWS_REGION: ${{ vars.GALLERY_ADMIN_AWS_REGION }}
+      GALLERY_ADMIN_DEPLOY_ROLE_ARN: ${{ vars.GALLERY_ADMIN_DEPLOY_ROLE_ARN }}
+      VITE_GALLERY_API_URL: ${{ vars.GALLERY_API_BASE_URL }}
+      VITE_COGNITO_AUTHORITY: ${{ vars.GALLERY_ADMIN_COGNITO_AUTHORITY }}
+      VITE_COGNITO_CLIENT_ID: ${{ vars.GALLERY_ADMIN_COGNITO_CLIENT_ID }}
+      VITE_COGNITO_DOMAIN: ${{ vars.GALLERY_ADMIN_COGNITO_DOMAIN }}
+      VITE_COGNITO_SCOPES: openid email profile gallery/read gallery/write gallery/publish
+      VITE_GOOGLE_PHOTOS_CLIENT_ID: ${{ vars.GALLERY_ADMIN_GOOGLE_PHOTOS_CLIENT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/gallery-admin/package-lock.json
+      - name: Check production configuration
+        run: |
+          for name in GALLERY_ADMIN_BUCKET GALLERY_ADMIN_URL GALLERY_ADMIN_AWS_REGION GALLERY_ADMIN_DEPLOY_ROLE_ARN \
+            VITE_GALLERY_API_URL VITE_COGNITO_AUTHORITY VITE_COGNITO_CLIENT_ID VITE_COGNITO_DOMAIN; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing configuration for $name. See Production Admin Deployment in the README."
+              exit 1
+            fi
+          done
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ${{ vars.GALLERY_ADMIN_AWS_REGION }}
+          role-to-assume: ${{ vars.GALLERY_ADMIN_DEPLOY_ROLE_ARN }}
+          role-session-name: gallery-admin-${{ github.run_id }}
+      - name: Build and publish admin console
+        run: bash scripts/deploy-gallery-admin.sh
+      - name: Verify the deployed HTML
+        run: |
+          for attempt in {1..5}; do
+            if curl --fail --silent --show-error --max-time 10 "$GALLERY_ADMIN_URL/" -o "$RUNNER_TEMP/gallery-admin-index.html" &&
+              cmp -s apps/gallery-admin/dist/index.html "$RUNNER_TEMP/gallery-admin-index.html"; then
+              exit 0
+            fi
+            sleep 3
+          done
+          echo '::error::CloudFront did not return the published admin index.html.'
+          exit 1

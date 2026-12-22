@@ -88,7 +88,8 @@ flowchart TD
     worker[Go/libvips<br/>image worker]
     derivatives[(Private S3<br/>derivatives)]
     media[CloudFront<br/>media distribution]
-    adminHost[CloudFront + private S3<br/>admin console]
+    adminHost[CloudFront<br/>admin distribution]
+    adminAssets[(Private S3<br/>admin static assets)]
   end
 
   subgraph browser[Administrator browser]
@@ -103,6 +104,7 @@ flowchart TD
   cloudflare -->|DNS for media hostname| media
   cloudflare -->|DNS for admin hostname| adminHost
   admin -->|open console| adminHost
+  adminHost -->|signed origin requests via OAC| adminAssets
   adminHost -->|serves SPA| adminApp
   adminApp -->|sign in and out| cognito
   adminApp -->|access token| api
@@ -115,13 +117,39 @@ flowchart TD
 
   originals -->|ObjectCreated| queue
   queue --> worker
-  worker -->|derivatives + processing state| derivatives
-  worker --> metadata
+  worker -->|writes WebP derivatives| derivatives
+  worker -->|updates processing state| metadata
   worker -->|successful lifecycle tag| uploadExpiry
   derivatives -->|Origin Access Control| media
 
   classDef deployed fill:#173f3f,stroke:#67c6b8,color:#ffffff;
-  class visitor,admin,gallery,cloudflare,cognito,api,lambda,metadata,originals,uploadExpiry,queue,worker,derivatives,media,google,adminApp,adminHost deployed;
+  class visitor,admin,gallery,cloudflare,cognito,api,lambda,metadata,originals,uploadExpiry,queue,worker,derivatives,media,google,adminApp,adminHost,adminAssets deployed;
+```
+
+### Frontend Releases
+
+GitHub Actions deploys the public gallery to Azure on pushes to `master`.
+The admin workflow activates after the AWS deploy role is applied and the
+workflow is merged into `master`. It uploads the Vite build to the admin
+bucket and verifies that CloudFront serves the new HTML. Terraform applies
+remain manual.
+
+```mermaid
+flowchart TD
+  master[Push to master]
+  publicBuild[GitHub Actions<br/>Build public gallery]
+  adminBuild[GitHub Actions<br/>Build admin console]
+  azureRelease[Azure Static Web Apps]
+  deployRole[AWS deploy role<br/>GitHub OIDC]
+  adminBucket[(Private S3<br/>admin static assets)]
+  adminCdn[CloudFront<br/>admin distribution]
+
+  master --> publicBuild --> azureRelease
+  master -->|admin-related changes| adminBuild
+  adminBuild -->|assumes via OIDC| deployRole
+  deployRole -->|permits upload| adminBucket
+  adminCdn -->|reads via OAC| adminBucket
+  adminBuild -->|verifies published HTML| adminCdn
 ```
 
 ## Repository Layout
@@ -187,7 +215,40 @@ certificate, returns `index.html` for client-side routes such as
 year. HTML is deliberately not cached, so a new release does not require a
 CloudFront invalidation.
 
-The deployment is staged because Cloudflare owns DNS outside Terraform:
+The **Gallery Admin CI/CD** workflow builds admin changes in pull requests.
+An admin-related push to `master` builds the console, publishes it to S3,
+and checks that CloudFront serves the released HTML. You can also run the
+workflow manually from `master` after changing a repository variable.
+
+For the one-time CI setup, review and apply the deploy role from the
+repository root. Terraform reuses the account's existing GitHub OIDC provider.
+
+```bash
+terraform -chdir=infrastructure/terraform plan -out=admin-ci.tfplan
+terraform -chdir=infrastructure/terraform show -no-color admin-ci.tfplan
+terraform -chdir=infrastructure/terraform apply admin-ci.tfplan
+terraform -chdir=infrastructure/terraform output -json admin_deploy_variables \
+  | jq -r 'to_entries[] | "\(.key)=\(.value)"' \
+  | gh variable set --env-file -
+```
+
+The last command needs an authenticated `gh` session with repository variable
+write access. Alternatively, add the output keys and values under **Settings →
+Secrets and variables → Actions → Variables**. Check that the existing
+`GALLERY_API_BASE_URL` points to the production API. To keep Google Photos
+import available, set `GALLERY_ADMIN_GOOGLE_PHOTOS_CLIENT_ID` to the same
+public web client ID used by `VITE_GOOGLE_PHOTOS_CLIENT_ID` in the manual
+build. An empty value hides the import button.
+
+After merging, check **Gallery Admin CI/CD** in GitHub Actions and verify
+Cognito sign-in and photo detail navigation on the live site. To roll back a
+release, revert the admin change on `master` so the workflow publishes the
+previous build. The manual release command below also works from a known-good
+checkout with the production Vite configuration.
+
+#### Hosting Bootstrap and Manual Release
+
+For a new hostname, Cloudflare DNS validation and CloudFront setup are staged.
 
 ```bash
 cd infrastructure/terraform

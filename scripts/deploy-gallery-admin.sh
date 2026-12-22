@@ -21,11 +21,15 @@ aws s3 sync dist/assets "s3://${GALLERY_ADMIN_BUCKET}/assets" \
   --cache-control "public, max-age=31536000, immutable" \
   --only-show-errors
 
-# index.html and any other non-asset files must not outlive a deployment. The
-# matching CloudFront behavior has a zero-second default TTL, so no routine
-# invalidation or broad CloudFront IAM permission is needed.
+# Upload other files before the entry point, so a failed upload leaves the
+# previous index in place. The deploy role has no permission to delete assets.
 aws s3 sync dist "s3://${GALLERY_ADMIN_BUCKET}" \
-  --delete \
   --exclude "assets/*" \
+  --exclude "index.html" \
+  --cache-control "no-store, max-age=0" \
+  --only-show-errors
+
+aws s3 cp dist/index.html "s3://${GALLERY_ADMIN_BUCKET}/index.html" \
+  --content-type "text/html" \
   --cache-control "no-store, max-age=0" \
   --only-show-errors
