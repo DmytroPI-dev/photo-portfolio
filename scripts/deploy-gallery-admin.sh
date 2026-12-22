@@ -11,8 +11,23 @@ admin_directory="${repository_root}/apps/gallery-admin"
 : "${GALLERY_ADMIN_BUCKET:?Set GALLERY_ADMIN_BUCKET from terraform output -raw admin_assets_bucket_name.}"
 
 cd "${admin_directory}"
-npm ci
-npm run build
+
+case "${1:-}" in
+  "")
+    npm ci
+    npm run build
+    ;;
+  --upload-only) ;;
+  *)
+    echo "Usage: $0 [--upload-only]" >&2
+    exit 2
+    ;;
+esac
+
+if [[ ! -s dist/index.html || ! -d dist/assets ]]; then
+  echo "Missing admin build. Expected dist/index.html and dist/assets." >&2
+  exit 1
+fi
 
 # Publish immutable hashed assets first. Older assets are intentionally kept:
 # a browser holding a previously loaded index document can still finish loading

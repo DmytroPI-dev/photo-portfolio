@@ -217,8 +217,12 @@ CloudFront invalidation.
 
 The **Gallery Admin CI/CD** workflow builds admin changes in pull requests.
 An admin-related push to `master` builds the console, publishes it to S3,
-and checks that CloudFront serves the released HTML. You can also run the
-workflow manually from `master` after changing a repository variable.
+and checks that CloudFront serves the released HTML. A build job with read-only
+repository access passes the bundle to a separate upload job with AWS OIDC
+access. Releases run one at a time and build the current `master` tip. If
+`master` moves before upload, rerun all jobs to build the new revision.
+You can also run the workflow manually from `master` after changing a
+repository variable.
 
 For the one-time CI setup, review and apply the deploy role from the
 repository root. Terraform reuses the account's existing GitHub OIDC provider.

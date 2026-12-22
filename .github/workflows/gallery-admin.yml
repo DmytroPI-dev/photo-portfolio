@@ -18,14 +18,46 @@ on:
 permissions:
   contents: read
 
+# Serialize the build and deploy together. A delayed or rerun release builds
+# the current production branch when it acquires this lock.
+concurrency:
+  group: gallery-admin-${{ github.event_name == 'pull_request' && github.ref || 'production' }}
+  cancel-in-progress: false
+
 jobs:
-  validate:
-    if: github.event_name == 'pull_request'
+  build:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      revision: ${{ steps.revision.outputs.sha }}
+      artifact-id: ${{ steps.bundle.outputs.artifact-id }}
+    env:
+      VITE_GALLERY_API_URL: ${{ vars.GALLERY_API_BASE_URL }}
+      VITE_COGNITO_AUTHORITY: ${{ vars.GALLERY_ADMIN_COGNITO_AUTHORITY }}
+      VITE_COGNITO_CLIENT_ID: ${{ vars.GALLERY_ADMIN_COGNITO_CLIENT_ID }}
+      VITE_COGNITO_DOMAIN: ${{ vars.GALLERY_ADMIN_COGNITO_DOMAIN }}
+      VITE_COGNITO_SCOPES: openid email profile gallery/read gallery/write gallery/publish
+      VITE_GOOGLE_PHOTOS_CLIENT_ID: ${{ vars.GALLERY_ADMIN_GOOGLE_PHOTOS_CLIENT_ID }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event_name == 'pull_request' && github.sha || 'master' }}
           persist-credentials: false
+      - name: Record source revision
+        id: revision
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Check production build configuration
+        if: github.event_name != 'pull_request'
+        run: |
+          for name in VITE_GALLERY_API_URL VITE_COGNITO_AUTHORITY VITE_COGNITO_CLIENT_ID VITE_COGNITO_DOMAIN; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing configuration for $name. See Production Admin Deployment in the README."
+              exit 1
+            fi
+          done
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -36,14 +68,20 @@ jobs:
         working-directory: apps/gallery-admin
       - run: npm run build
         working-directory: apps/gallery-admin
+      - name: Upload admin build
+        if: github.event_name != 'pull_request'
+        id: bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: gallery-admin-${{ github.run_attempt }}
+          path: apps/gallery-admin/dist/
+          if-no-files-found: error
 
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    concurrency:
-      group: gallery-admin-production
-      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
@@ -52,38 +90,42 @@ jobs:
       GALLERY_ADMIN_URL: ${{ vars.GALLERY_ADMIN_URL }}
       GALLERY_ADMIN_AWS_REGION: ${{ vars.GALLERY_ADMIN_AWS_REGION }}
       GALLERY_ADMIN_DEPLOY_ROLE_ARN: ${{ vars.GALLERY_ADMIN_DEPLOY_ROLE_ARN }}
-      VITE_GALLERY_API_URL: ${{ vars.GALLERY_API_BASE_URL }}
-      VITE_COGNITO_AUTHORITY: ${{ vars.GALLERY_ADMIN_COGNITO_AUTHORITY }}
-      VITE_COGNITO_CLIENT_ID: ${{ vars.GALLERY_ADMIN_COGNITO_CLIENT_ID }}
-      VITE_COGNITO_DOMAIN: ${{ vars.GALLERY_ADMIN_COGNITO_DOMAIN }}
-      VITE_COGNITO_SCOPES: openid email profile gallery/read gallery/write gallery/publish
-      VITE_GOOGLE_PHOTOS_CLIENT_ID: ${{ vars.GALLERY_ADMIN_GOOGLE_PHOTOS_CLIENT_ID }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: master
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/download-artifact@v4
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: apps/gallery-admin/package-lock.json
-      - name: Check production configuration
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          merge-multiple: true
+          path: apps/gallery-admin/dist
+      - name: Check deployment configuration
         run: |
-          for name in GALLERY_ADMIN_BUCKET GALLERY_ADMIN_URL GALLERY_ADMIN_AWS_REGION GALLERY_ADMIN_DEPLOY_ROLE_ARN \
-            VITE_GALLERY_API_URL VITE_COGNITO_AUTHORITY VITE_COGNITO_CLIENT_ID VITE_COGNITO_DOMAIN; do
+          for name in GALLERY_ADMIN_BUCKET GALLERY_ADMIN_URL GALLERY_ADMIN_AWS_REGION GALLERY_ADMIN_DEPLOY_ROLE_ARN; do
             if [[ -z "${!name}" ]]; then
               echo "::error::Missing configuration for $name. See Production Admin Deployment in the README."
               exit 1
             fi
           done
+      - name: Check deployment freshness
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_REVISION: ${{ needs.build.outputs.revision }}
+        run: |
+          current_revision=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq '.object.sha')
+          if [[ "$BUILD_REVISION" != "$current_revision" || "$(git rev-parse HEAD)" != "$current_revision" ]]; then
+            echo '::error::master moved after this build. Rerun all jobs from master to publish a fresh build.'
+            exit 1
+          fi
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: ${{ vars.GALLERY_ADMIN_AWS_REGION }}
           role-to-assume: ${{ vars.GALLERY_ADMIN_DEPLOY_ROLE_ARN }}
           role-session-name: gallery-admin-${{ github.run_id }}
-      - name: Build and publish admin console
-        run: bash scripts/deploy-gallery-admin.sh
+      - name: Publish admin build
+        run: bash scripts/deploy-gallery-admin.sh --upload-only
       - name: Verify the deployed HTML
         run: |
           for attempt in {1..5}; do
