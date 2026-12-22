@@ -40,12 +40,12 @@ The distribution returns permissive, credential-free CORS headers so the
 Azure-hosted Three.js gallery can safely load images as GPU textures. The
 gallery can now read published metadata and CloudFront media from the API when
 its Vite build receives `VITE_GALLERY_API_URL`; bundled images remain an
-intentional fallback during an API outage or local development. The admin SPA
-remains local-only.
+intentional fallback during an API outage or local development.
 
-The collection restore flow is deployed and smoke-tested. The administrator
-console is currently used locally; a production admin deployment and
-role-specific access for additional administrators remain future work.
+The [administrator console](https://admin.photo-gallery.i-dmytro.org) is live
+behind CloudFront with a private S3 origin and DNS-only Cloudflare routing.
+Production Cognito sign-in and sign-out have been verified. The collection
+restore flow is deployed and smoke-tested.
 
 ### Home Gallery Selection
 
@@ -62,9 +62,6 @@ responsive contact sheet, showing up to six images per floor instead of WebGL.
 
 ## Infrastructure Architecture
 
-Solid paths are deployed today. The only dashed path is the intentionally
-deferred production deployment of the administrator SPA.
-
 ```mermaid
 flowchart TD
   visitor[Public visitor]
@@ -75,7 +72,7 @@ flowchart TD
     gallery[Public gallery SPA]
   end
 
-  subgraph aws[Deployed AWS services - eu-central-1]
+  subgraph aws[Deployed AWS services]
     cognito[Cognito<br/>PKCE + TOTP MFA]
     api[API Gateway<br/>HTTP API]
     lambda[Go Lambda API]
@@ -86,14 +83,11 @@ flowchart TD
     worker[Go/libvips<br/>image worker]
     derivatives[(Private S3<br/>derivatives)]
     media[CloudFront<br/>media distribution]
+    adminHost[CloudFront + private S3<br/>admin console]
   end
 
   subgraph browser[Administrator browser]
     adminApp[Chakra UI admin SPA]
-  end
-
-  subgraph planned[Deferred production hosting]
-    adminHost[CloudFront + private S3<br/>admin console]
   end
 
   google[Google Photos Picker API]
@@ -102,9 +96,10 @@ flowchart TD
   gallery -->|public metadata reads| api
   gallery -->|immutable WebP derivatives| media
   cloudflare -->|DNS for media hostname| media
-  admin -->|sign in| cognito
-  admin -->|local admin console| adminApp
-  adminHost -.->|planned production hosting| adminApp
+  cloudflare -->|DNS for admin hostname| adminHost
+  admin -->|open console| adminHost
+  adminHost -->|serves SPA| adminApp
+  adminApp -->|sign in and out| cognito
   adminApp -->|access token| api
   api --> lambda
   lambda --> metadata
@@ -121,11 +116,7 @@ flowchart TD
   derivatives -->|Origin Access Control| media
 
   classDef deployed fill:#173f3f,stroke:#67c6b8,color:#ffffff;
-  classDef planned fill:#382f58,stroke:#bba8ec,color:#ffffff;
-  classDef local fill:#3d3430,stroke:#d2a679,color:#ffffff;
-  class visitor,admin,gallery,cloudflare,cognito,api,lambda,metadata,originals,uploadExpiry,queue,worker,derivatives,media,google deployed;
-  class adminApp local;
-  class adminHost planned;
+  class visitor,admin,gallery,cloudflare,cognito,api,lambda,metadata,originals,uploadExpiry,queue,worker,derivatives,media,google,adminApp,adminHost deployed;
 ```
 
 ## Repository Layout
@@ -181,6 +172,54 @@ local environment file.
 The console uses Cognito for authentication. Its API requests carry an access
 token with `gallery/read`, `gallery/write`, or `gallery/publish` as appropriate.
 
+### Production Admin Deployment
+
+The administrator SPA is served at
+`https://admin.photo-gallery.i-dmytro.org` from a private S3 origin through a
+dedicated CloudFront distribution. The distribution has a separate ACM
+certificate, returns `index.html` for client-side routes such as
+`/auth/callback`, and caches only Vite's fingerprinted `assets/*` files for a
+year. HTML is deliberately not cached, so a new release does not require a
+CloudFront invalidation.
+
+The deployment is staged because Cloudflare owns DNS outside Terraform:
+
+```bash
+cd infrastructure/terraform
+terraform fmt -check
+terraform validate
+terraform plan -out=admin-certificate.tfplan
+terraform apply admin-certificate.tfplan
+terraform output admin_certificate_dns_validation
+```
+
+Create the returned ACM validation CNAME in Cloudflare as **DNS-only**, wait
+for ACM to report **Issued**, then add the certificate ARN to the ignored
+`terraform.tfvars` file and create the distribution:
+
+```bash
+terraform plan -out=admin-distribution.tfplan
+terraform apply admin-distribution.tfplan
+terraform output admin_distribution_domain_name
+terraform output -raw admin_assets_bucket_name
+```
+
+For the initial rollout, create a second **DNS-only** Cloudflare CNAME from
+`admin.photo-gallery.i-dmytro.org` to `admin_distribution_domain_name`. Build
+the SPA with the existing public `VITE_*` configuration. From the repository
+root, run the release script to build and upload it.
+
+```bash
+GALLERY_ADMIN_BUCKET="$(terraform -chdir=infrastructure/terraform output -raw admin_assets_bucket_name)" \
+  bash scripts/deploy-gallery-admin.sh
+```
+
+Confirm that Cognito lists `https://admin.photo-gallery.i-dmytro.org/auth/callback`
+and `https://admin.photo-gallery.i-dmytro.org/` as allowed callback and logout
+URLs; their Terraform defaults already include them. Add the same production
+origin to Google OAuth's Authorized JavaScript origins before using Google
+Photos Picker there.
+
 ### Google Photos Imports
 
 The optional Google Photos control on **Add photos** uses the Google Photos
@@ -190,7 +229,7 @@ S3 upload and image-processing pipeline as drag-and-drop. No Google refresh
 token is stored by this project.
 
 To enable it, create a Google OAuth **Web application** client, enable the
-**Google Photos Picker API**, and add `http://localhost:5174` plus the future
+**Google Photos Picker API**, and add `http://localhost:5174` plus the
 admin-console production origin as Authorized JavaScript origins. Set its
 public client ID in `apps/gallery-admin/.env.local`:
 
@@ -266,12 +305,15 @@ The Lambda artifact must be rebuilt before planning an API deployment:
 
 ## Next Work
 
-1. Smoke-test the image-processing failure, retry, and DLQ path with an
-   intentionally invalid input.
-2. Deploy the administrator SPA behind CloudFront with an appropriate separate
-   hostname and Cognito callback/logout URLs.
-3. Revisit Home curation as the archive grows: retain the seven-frame scene
+1. Verify photo detail refresh and Google Photos Picker import on the
+   production admin hostname.
+2. Revisit Home curation as the archive grows: retain the seven-frame scene
    cap, but decide whether collection floors should favour newest photos or
    rotate their selection.
-4. Optionally add Cognito groups for a photo-only editor role after the core
+3. Optionally add Cognito groups for a photo-only editor role after the core
    administration workflow is settled.
+
+The image worker retains its retry and DLQ safeguards, but deliberately
+injecting malformed uploads to exercise that negative path is deferred. It has
+little product value for the current single-administrator gallery and can be
+revisited if upload volume or operational requirements grow.

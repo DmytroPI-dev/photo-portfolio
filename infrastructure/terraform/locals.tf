@@ -20,6 +20,11 @@ locals {
   media_publishing_enabled   = local.media_distribution_enabled && var.media_delivery_ready
   media_base_url             = local.media_publishing_enabled ? "https://${var.media_domain_name}" : ""
 
+  # ACM validation is intentionally separate from creating the admin
+  # distribution. This preserves a reviewable, two-apply workflow while DNS is
+  # managed outside Terraform in Cloudflare.
+  admin_distribution_enabled = trimspace(var.admin_certificate_arn) != ""
+
   tags = {
     Project     = var.project
     Environment = var.environment

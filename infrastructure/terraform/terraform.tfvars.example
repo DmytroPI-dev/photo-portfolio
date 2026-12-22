@@ -19,3 +19,9 @@ service_anomaly_monitor_arn = "arn:aws:ce::ACCOUNT_ID:anomalymonitor/MONITOR_ID"
 # distribution. Set this only after that routing check and apply once more to
 # let the API publish CloudFront-backed derivative URLs.
 # media_delivery_ready = true
+
+# The administrator SPA follows the same two-apply ACM workflow. The first
+# apply creates this certificate and outputs its Cloudflare DNS validation
+# CNAME. Once ACM reports Issued, set its ARN and apply again to create the
+# private-S3/CloudFront administrator distribution.
+# admin_certificate_arn = "arn:aws:acm:us-east-1:ACCOUNT_ID:certificate/CERTIFICATE_ID"

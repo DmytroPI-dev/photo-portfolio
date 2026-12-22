@@ -76,6 +76,18 @@ variable "media_delivery_ready" {
   default     = false
 }
 
+variable "admin_domain_name" {
+  description = "Dedicated hostname for the Cognito-protected administrator SPA. Cloudflare manages its DNS-only record."
+  type        = string
+  default     = "admin.photo-gallery.i-dmytro.org"
+}
+
+variable "admin_certificate_arn" {
+  description = "Issued us-east-1 ACM certificate ARN for admin_domain_name. Leave empty during DNS validation to defer the admin CloudFront distribution."
+  type        = string
+  default     = ""
+}
+
 variable "log_retention_days" {
   description = "CloudWatch log retention for the API Lambda and HTTP API."
   type        = number
@@ -91,6 +103,7 @@ variable "allowed_cors_origins" {
     "http://localhost:5174",
     "http://127.0.0.1:5174",
     "https://photo-gallery.i-dmytro.org",
+    "https://admin.photo-gallery.i-dmytro.org",
   ]
 }
 
@@ -105,7 +118,7 @@ variable "admin_upload_cors_origins" {
 }
 
 variable "admin_callback_urls" {
-  description = "OAuth callback URLs for the React-admin SPA. The production hostname is reserved until its CloudFront distribution is deployed."
+  description = "OAuth callback URLs for the Chakra UI administrator SPA. The production hostname is reserved until its CloudFront distribution is deployed."
   type        = list(string)
   default = [
     "http://localhost:5174/auth/callback",
