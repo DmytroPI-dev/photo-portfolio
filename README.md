@@ -12,6 +12,11 @@ a custom client-side 404 experience. It reads published collection metadata
 from the API and displays CloudFront-hosted derivatives; bundled fixtures stay
 available as a local-development and outage fallback.
 
+Travel uses a scroll-driven stack of photographic prints inspired by
+[Codrops' Riffling Prints](https://github.com/codrops/DepthScrollEffects).
+Visitors can open any print in the photo viewer. With reduced motion enabled,
+the prints appear in a static gallery.
+
 The AWS metadata foundation is live in `eu-central-1`:
 
 - API Gateway HTTP API and a modular Go Lambda API
