@@ -204,6 +204,9 @@ local environment file.
 
 The console uses Cognito for authentication. Its API requests carry an access
 token with `gallery/read`, `gallery/write`, or `gallery/publish` as appropriate.
+Open it from **Admin** in the public gallery menu. Production sign-out returns
+to the public gallery homepage. Apply the Cognito sign-out URL change before
+releasing the administrator build that uses it.
 
 ### Production Admin Deployment
 
@@ -286,9 +289,9 @@ GALLERY_ADMIN_BUCKET="$(terraform -chdir=infrastructure/terraform output -raw ad
   bash scripts/deploy-gallery-admin.sh
 ```
 
-Confirm that Cognito lists `https://admin.photo-gallery.i-dmytro.org/auth/callback`
-and `https://admin.photo-gallery.i-dmytro.org/` as allowed callback and logout
-URLs; their Terraform defaults already include them. Add the same production
+Confirm that Cognito allows `https://admin.photo-gallery.i-dmytro.org/auth/callback`
+as a callback URL and `https://photo-gallery.i-dmytro.org/` as a sign-out URL.
+Terraform defaults include both. Add the admin production
 origin to Google OAuth's Authorized JavaScript origins before using Google
 Photos Picker there.
 

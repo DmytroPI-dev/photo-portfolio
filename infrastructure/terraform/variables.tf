@@ -128,12 +128,13 @@ variable "admin_callback_urls" {
 }
 
 variable "admin_logout_urls" {
-  description = "OAuth logout return URLs for the React-admin SPA."
+  description = "Allowed Cognito sign-out destinations for the administrator SPA."
   type        = list(string)
   default = [
     "http://localhost:5174/",
     "http://127.0.0.1:5174/",
     "https://admin.photo-gallery.i-dmytro.org/",
+    "https://photo-gallery.i-dmytro.org/",
   ]
 }
 

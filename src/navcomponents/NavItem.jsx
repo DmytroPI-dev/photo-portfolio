@@ -1,15 +1,16 @@
 import { Box, Flex, Icon } from "@chakra-ui/react";
 import { Link as RouterLink, useMatch } from "react-router-dom";
 
-export default function NavItem({ icon, children, to, ...rest }) {
-  const isActive = useMatch({ path: to, end: to === "/" });
+export default function NavItem({ icon, children, to, href, ...rest }) {
+  const routeMatch = useMatch({ path: to ?? "/", end: !to || to === "/" });
+  const isActive = !href && routeMatch;
   const activeBg = "whiteAlpha.200";
   const hoverBg = "whiteAlpha.200";
 
     return (
       <Box
-        as={RouterLink}
-        to={to}
+        as={href ? "a" : RouterLink}
+        {...(href ? { href } : { to })}
         style={{ textDecoration: "none" }}
         _focus={{ boxShadow: "none" }}
       >

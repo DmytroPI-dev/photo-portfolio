@@ -4,6 +4,10 @@ const authority = import.meta.env.VITE_COGNITO_AUTHORITY;
 const clientId = import.meta.env.VITE_COGNITO_CLIENT_ID;
 const cognitoDomain = import.meta.env.VITE_COGNITO_DOMAIN;
 const scope = import.meta.env.VITE_COGNITO_SCOPES;
+// The return URL must match a Cognito app-client sign-out URL exactly.
+const logoutRedirectUri = import.meta.env.DEV
+  ? `${window.location.origin}/`
+  : "https://photo-gallery.i-dmytro.org/";
 
 export const isAuthConfigured = Boolean(authority && clientId && cognitoDomain && scope);
 
@@ -15,7 +19,7 @@ const userManager = isAuthConfigured
       authority,
       client_id: clientId,
       redirect_uri: `${window.location.origin}/auth/callback`,
-      post_logout_redirect_uri: `${window.location.origin}/`,
+      post_logout_redirect_uri: logoutRedirectUri,
       response_type: "code",
       scope,
       userStore: new WebStorageStateStore({ store: window.sessionStorage }),
@@ -48,13 +52,13 @@ export const signOut = async () => {
   // Avoid redirecting there when no Cognito session exists, for example after a
   // locally expired access token.
   if (!user?.id_token) {
-    window.location.assign("/");
+    window.location.assign(logoutRedirectUri);
     return;
   }
 
   const logoutUrl = new URL("/logout", cognitoDomain);
   logoutUrl.searchParams.set("client_id", clientId);
-  logoutUrl.searchParams.set("logout_uri", `${window.location.origin}/`);
+  logoutUrl.searchParams.set("logout_uri", logoutRedirectUri);
   window.location.assign(logoutUrl.toString());
 };
 
