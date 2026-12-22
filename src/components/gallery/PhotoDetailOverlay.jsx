@@ -23,6 +23,10 @@ export default function PhotoDetailOverlay({
   onNext,
   onPrevious,
   showNavigation,
+  motionPreset = "scale",
+  contentMotion,
+  overlayMotion,
+  closeOnImageClick = false,
 }) {
   const modalSize = useBreakpointValue({ base: "full", md: "6xl" });
 
@@ -46,9 +50,10 @@ export default function PhotoDetailOverlay({
   }, [isOpen, onNext, onPrevious, showNavigation]);
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} size={modalSize} isCentered>
-      <ModalOverlay bg="blackAlpha.800" backdropFilter="blur(6px)" />
+    <Modal isOpen={isOpen} onClose={onClose} size={modalSize} motionPreset={motionPreset} isCentered>
+      <ModalOverlay bg="blackAlpha.800" backdropFilter="blur(6px)" motionProps={overlayMotion} />
       <ModalContent
+        motionProps={contentMotion}
         bg="black"
         color="white"
         borderRadius={{ base: 0, md: "8px" }}
@@ -69,13 +74,23 @@ export default function PhotoDetailOverlay({
                 display="grid"
                 placeItems="center"
               >
-                <Image
-                  src={photo.src}
-                  alt={photo.title}
-                  maxH={{ base: "58vh", lg: "82vh" }}
+                <Box
+                  as={closeOnImageClick ? "button" : "div"}
+                  type={closeOnImageClick ? "button" : undefined}
+                  aria-label={closeOnImageClick ? "Zoom out" : undefined}
+                  onClick={closeOnImageClick ? onClose : undefined}
+                  cursor={closeOnImageClick ? "zoom-out" : undefined}
                   maxW="100%"
-                  objectFit="contain"
-                />
+                  _focusVisible={{ outline: "2px solid white", outlineOffset: "-2px" }}
+                >
+                  <Image
+                    src={photo.src}
+                    alt={photo.title}
+                    maxH={{ base: "58vh", lg: "82vh" }}
+                    maxW="100%"
+                    objectFit="contain"
+                  />
+                </Box>
               </Box>
 
               <Stack

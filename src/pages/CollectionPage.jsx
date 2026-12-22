@@ -7,6 +7,7 @@ import {
 import ContactSheetGallery from "../components/gallery/ContactSheetGallery";
 import DrawingRoomGallery from "../components/drawing-room/DrawingRoomGallery";
 import NatureGallery from "../components/nature-room/NatureGallery";
+import TravelGallery from "../components/travel-gallery/TravelGallery";
 import NotFoundPage from "./NotFoundPage";
 import { useParams } from "react-router-dom";
 import { useGalleryData } from "../data/galleryData";
@@ -33,15 +34,16 @@ export default function CollectionPage() {
     .filter((photo) => photo.collectionId === collection.id)
     .sort((left, right) => left.order - right.order);
 
-  // Drawings and Nature now have collection-specific WebGL rooms. Travel stays
-  // on the stable 2D contact sheet until it gets its own documentary/memory-wall
-  // treatment.
   if (collection.id === "drawings") {
     return <DrawingRoomGallery collection={collection} photos={collectionPhotos} />;
   }
 
   if (collection.id === "nature") {
     return <NatureGallery collection={collection} photos={collectionPhotos} />;
+  }
+
+  if (collection.id === "travel") {
+    return <TravelGallery collection={collection} photos={collectionPhotos} />;
   }
 
   return (
