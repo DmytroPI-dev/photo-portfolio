@@ -5,6 +5,11 @@
 # configuration only; keep actual credentials out of Vite environment files.
 set -euo pipefail
 
+if (( $# > 1 )) || { (( $# == 1 )) && [[ "$1" != --upload-only ]]; }; then
+  echo "Usage: $0 [--upload-only]" >&2
+  exit 2
+fi
+
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 admin_directory="${repository_root}/apps/gallery-admin"
 
@@ -12,17 +17,10 @@ admin_directory="${repository_root}/apps/gallery-admin"
 
 cd "${admin_directory}"
 
-case "${1:-}" in
-  "")
-    npm ci
-    npm run build
-    ;;
-  --upload-only) ;;
-  *)
-    echo "Usage: $0 [--upload-only]" >&2
-    exit 2
-    ;;
-esac
+if (( $# == 0 )); then
+  npm ci
+  npm run build
+fi
 
 if [[ ! -s dist/index.html || ! -d dist/assets ]]; then
   echo "Missing admin build. Expected dist/index.html and dist/assets." >&2
@@ -45,12 +43,14 @@ aws s3 sync dist "s3://${GALLERY_ADMIN_BUCKET}" \
   --only-show-errors
 
 # Hashed assets can be staged before this check. Publishing index.html is the
-# step that makes this build live. A push during this release queues another
-# build under the same workflow lock.
+# step that makes this build live. Compare the same paths that trigger a
+# release so unrelated changes on master do not invalidate this artifact.
 if [[ -n "${GALLERY_ADMIN_BUILD_REVISION:-}" ]]; then
-  current_revision=$(gh api "repos/${GITHUB_REPOSITORY:?Missing repository}/git/ref/heads/master" --jq '.object.sha')
-  if [[ "$GALLERY_ADMIN_BUILD_REVISION" != "$current_revision" ]]; then
-    echo '::error::master moved during the release. The queued workflow will build the new revision.' >&2
+  git -C "$repository_root" -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+    fetch --no-tags --depth=1 origin refs/heads/master
+  if ! git -C "$repository_root" diff --quiet "$GALLERY_ADMIN_BUILD_REVISION" FETCH_HEAD -- \
+    apps/gallery-admin scripts/deploy-gallery-admin.sh .github/workflows/gallery-admin.yml; then
+    echo '::error::Admin release inputs changed or could not be compared. Build from the current master tip.' >&2
     exit 1
   fi
 fi

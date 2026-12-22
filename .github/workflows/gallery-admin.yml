@@ -9,6 +9,10 @@ on:
       - '.github/workflows/gallery-admin.yml'
   push:
     branches: [master]
+    paths:
+      - 'apps/gallery-admin/**'
+      - 'scripts/deploy-gallery-admin.sh'
+      - '.github/workflows/gallery-admin.yml'
   workflow_dispatch:
 
 permissions:
@@ -16,9 +20,8 @@ permissions:
 
 # Serialize the build and deploy together. A delayed or rerun release builds
 # the current production branch when it acquires this lock.
-# Every master push queues a replacement if it supersedes an in-flight build.
 concurrency:
-  group: gallery-admin-${{ github.event_name == 'pull_request' && github.ref || 'production' }}
+  group: gallery-admin-${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && 'production' || github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -90,7 +93,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: master
+          ref: ${{ needs.build.outputs.revision }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
@@ -105,16 +108,6 @@ jobs:
               exit 1
             fi
           done
-      - name: Check deployment freshness
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BUILD_REVISION: ${{ needs.build.outputs.revision }}
-        run: |
-          current_revision=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq '.object.sha')
-          if [[ "$BUILD_REVISION" != "$current_revision" || "$(git rev-parse HEAD)" != "$current_revision" ]]; then
-            echo '::error::master moved after this build. Rerun all jobs from master to publish a fresh build.'
-            exit 1
-          fi
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
