@@ -88,6 +88,35 @@ output "admin_cognito_domain" {
 }
 
 output "admin_cognito_client_id" {
-  description = "Public OAuth client ID for the React-admin SPA; it is not a secret."
+  description = "Public OAuth client ID for the Chakra UI administrator SPA; it is not a secret."
   value       = aws_cognito_user_pool_client.gallery_admin.id
+}
+
+output "admin_assets_bucket_name" {
+  description = "Private S3 bucket for the deployed administrator SPA build."
+  value       = aws_s3_bucket.gallery_admin_assets.bucket
+}
+
+output "admin_certificate_arn" {
+  description = "ACM certificate ARN awaiting or completed DNS validation for the administrator hostname."
+  value       = aws_acm_certificate.gallery_admin.arn
+}
+
+output "admin_certificate_dns_validation" {
+  description = "CNAME record details to create in Cloudflare as DNS-only for administrator ACM validation."
+  value = [for option in aws_acm_certificate.gallery_admin.domain_validation_options : {
+    name  = option.resource_record_name
+    type  = option.resource_record_type
+    value = option.resource_record_value
+  }]
+}
+
+output "admin_distribution_id" {
+  description = "CloudFront distribution ID for the administrator SPA after admin_certificate_arn is configured."
+  value       = try(aws_cloudfront_distribution.gallery_admin[0].id, null)
+}
+
+output "admin_distribution_domain_name" {
+  description = "Generated CloudFront hostname for the administrator SPA after admin_certificate_arn is configured."
+  value       = try(aws_cloudfront_distribution.gallery_admin[0].domain_name, null)
 }
