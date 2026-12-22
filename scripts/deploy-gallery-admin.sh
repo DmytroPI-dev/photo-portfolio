@@ -44,6 +44,17 @@ aws s3 sync dist "s3://${GALLERY_ADMIN_BUCKET}" \
   --cache-control "no-store, max-age=0" \
   --only-show-errors
 
+# Hashed assets can be staged before this check. Publishing index.html is the
+# step that makes this build live. A push during this release queues another
+# build under the same workflow lock.
+if [[ -n "${GALLERY_ADMIN_BUILD_REVISION:-}" ]]; then
+  current_revision=$(gh api "repos/${GITHUB_REPOSITORY:?Missing repository}/git/ref/heads/master" --jq '.object.sha')
+  if [[ "$GALLERY_ADMIN_BUILD_REVISION" != "$current_revision" ]]; then
+    echo '::error::master moved during the release. The queued workflow will build the new revision.' >&2
+    exit 1
+  fi
+fi
+
 aws s3 cp dist/index.html "s3://${GALLERY_ADMIN_BUCKET}/index.html" \
   --content-type "text/html" \
   --cache-control "no-store, max-age=0" \

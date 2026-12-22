@@ -145,7 +145,7 @@ flowchart TD
   adminCdn[CloudFront<br/>admin distribution]
 
   master --> publicBuild --> azureRelease
-  master -->|admin-related changes| adminBuild
+  master --> adminBuild
   adminBuild -->|assumes via OIDC| deployRole
   deployRole -->|permits upload| adminBucket
   adminCdn -->|reads via OAC| adminBucket
@@ -216,11 +216,13 @@ year. HTML is deliberately not cached, so a new release does not require a
 CloudFront invalidation.
 
 The **Gallery Admin CI/CD** workflow builds admin changes in pull requests.
-An admin-related push to `master` builds the console, publishes it to S3,
+A push to `master` builds the console, publishes it to S3,
 and checks that CloudFront serves the released HTML. A build job with read-only
 repository access passes the bundle to a separate upload job with AWS OIDC
-access. Releases run one at a time and build the current `master` tip. If
-`master` moves before upload, rerun all jobs to build the new revision.
+access. Releases run one at a time and build the current `master` tip. The
+upload job checks the revision before assuming the AWS role and again before
+publishing `index.html`. If `master` advances during a release, the push queues
+a replacement even when it only changes unrelated files.
 You can also run the workflow manually from `master` after changing a
 repository variable.
 
