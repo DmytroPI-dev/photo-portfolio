@@ -10,6 +10,7 @@ import {
   FiAperture,
   FiEdit3,
   FiHome,
+  FiLock,
   FiMail,
   FiMap,
   FiUser,
@@ -22,6 +23,7 @@ const LinkItems = [
   { name: "Travel", icon: FiMap, to: "/travel" },
   { name: "About", icon: FiUser, to: "/about" },
   { name: "Contact", icon: FiMail, to: "/contact" },
+  { name: "Admin", icon: FiLock, href: "https://admin.photo-gallery.i-dmytro.org/" },
 ];
 
 export default function SideBarContent({ onClose, ...rest }) {
@@ -47,6 +49,7 @@ export default function SideBarContent({ onClose, ...rest }) {
           key={link.name}
           icon={link.icon}
           to={link.to}
+          href={link.href}
           onClick={onClose}
         >
           {link.name}
